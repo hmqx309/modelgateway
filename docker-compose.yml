@@ -1,0 +1,36 @@
+services:
+  modelgateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${MODEL_GATEWAY_IMAGE:-healthcloud/modelgateway:1.0.0}
+    container_name: modelgateway
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      MODEL_GATEWAY_API_KEY: ${MODEL_GATEWAY_API_KEY:?set MODEL_GATEWAY_API_KEY in .env}
+      MINERU_UPSTREAM_URL: ${MINERU_UPSTREAM_URL:-http://127.0.0.1:18092}
+      MINERU_UPSTREAM_API_KEY: ${MINERU_UPSTREAM_API_KEY:-}
+      MINERU_MAX_PDF_PAGES: ${MINERU_MAX_PDF_PAGES:-40}
+      MINERU_MAX_UPLOAD_FILES: ${MINERU_MAX_UPLOAD_FILES:-12}
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 127.0.0.1
+      - --port
+      - "${MODEL_GATEWAY_PORT:-18093}"
+      - --workers
+      - "1"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MODEL_GATEWAY_PORT:-18093}/healthz', timeout=2)
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
