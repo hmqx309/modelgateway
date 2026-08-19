@@ -119,6 +119,18 @@ class MineruGatewayTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn(b"hybrid-engine", self.fake_http.last_body)
 
+    def test_forwards_jpeg_without_pdf_page_validation(self):
+        response = self.client.post(
+            "/models/mineru/parse",
+            headers=self.auth_headers(),
+            files={"files": ("report.jpg", b"\xff\xd8\xff\xe0jpeg-test", "image/jpeg")},
+            data={"return_md": "true", "return_content_list": "true"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNotNone(self.fake_http.last_request)
+        self.assertIn(b"report.jpg", self.fake_http.last_body)
+        self.assertIn(b"image/jpeg", self.fake_http.last_body)
+
     def test_accepts_40_pdf_pages(self):
         response = self.client.post(
             "/models/mineru/parse",

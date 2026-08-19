@@ -4,7 +4,7 @@
 
 ## 接口
 
-开发调用方的完整参数、响应和错误码说明见 [MinerU PDF 解析接口文档](docs/MINERU_API.md)。
+开发调用方的完整参数、响应和错误码说明见 [MinerU 文档解析接口文档](docs/MINERU_API.md)。
 
 ```text
 POST /models/mineru/parse

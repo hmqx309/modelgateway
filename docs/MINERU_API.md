@@ -1,10 +1,10 @@
-# MinerU PDF 解析接口文档
+# MinerU 文档解析接口文档
 
 ## 1. 接口信息
 
 | 项目 | 内容 |
 |---|---|
-| 接口名称 | MinerU PDF 解析 |
+| 接口名称 | MinerU 文档解析 |
 | 请求地址 | `POST http://218.84.111.20:3545/models/mineru/parse` |
 | 健康检查 | `GET http://218.84.111.20:3545/models/mineru/health` |
 | 鉴权方式 | `Authorization: Bearer <API_KEY>` |
@@ -35,7 +35,7 @@ Body 类型选择 `form-data`：
 
 | Key | 类型 | 必填 | 推荐 Value | 说明 |
 |---|---|---:|---|---|
-| `files` | File | 是 | PDF 文件 | 字段名必须是复数 `files`，不能写成 `file`；多文件时重复添加该字段 |
+| `files` | File | 是 | PDF、JPG/JPEG 或 PNG | 字段名必须是复数 `files`，不能写成 `file`；多文件时重复添加该字段 |
 | `backend` | Text | 否 | `hybrid-engine` | 当前网关只允许该值；不传时也会使用该值 |
 | `return_md` | Text | 否 | `true` | 在结果中返回 Markdown 文本 `md_content` |
 | `return_content_list` | Text | 否 | `true` | 返回含页码、类型、坐标等信息的 `content_list` |
@@ -45,7 +45,7 @@ Body 类型选择 `form-data`：
 
 | Key | 类型 | Value |
 |---|---|---|
-| `files` | File | PDF |
+| `files` | File | PDF、JPG/JPEG 或 PNG |
 | `backend` | Text | `hybrid-engine` |
 | `return_md` | Text | `true` |
 | `return_content_list` | Text | `true` |
@@ -56,6 +56,8 @@ Body 类型选择 `form-data`：
 - `server_url` 禁止传入。
 - `backend` 不能使用 `pipeline`、`hybrid-http-client` 等其他值。
 - 多文件请求按每个 PDF 分别检查页数。例如两个 40 页 PDF 可以提交；任意一个达到 41 页时，整个请求被拒绝。
+- JPG/JPEG、PNG 图片已通过实际接口测试。图片没有“PDF 页数”概念，因此不执行 40 页检查。
+- WebP、TIFF、BMP 等其他图片格式尚未纳入当前验收范围，调用方不要默认其受支持。
 - PDF 必须未损坏且能够读取页数。加密 PDF 应先解密再提交。
 - `return_images=true` 适合需要还原文档图片的场景；只需要文字和表格时使用 `false` 可以显著减小响应。
 
@@ -98,6 +100,27 @@ curl --compressed --fail-with-body \
   -F 'return_images=false' \
   -o result.json \
   'http://218.84.111.20:3545/models/mineru/parse'
+```
+
+### 4.3 JPG/JPEG 或 PNG 图片
+
+```bash
+curl --compressed --fail-with-body \
+  --max-time 3600 \
+  -H "Authorization: Bearer ${MODEL_GATEWAY_API_KEY}" \
+  -F 'files=@./report.jpg;type=image/jpeg' \
+  -F 'backend=hybrid-engine' \
+  -F 'return_md=true' \
+  -F 'return_content_list=true' \
+  -F 'return_images=false' \
+  -o result.json \
+  'http://218.84.111.20:3545/models/mineru/parse'
+```
+
+PNG 使用：
+
+```bash
+-F 'files=@./report.png;type=image/png'
 ```
 
 ## 5. Postman 配置
@@ -230,7 +253,7 @@ HTTP 413：
 | `400` | multipart 格式错误、非法 `backend` 或传入了 `server_url` | 修正请求，不要直接重试 |
 | `401` | API Key 缺失或错误 | 检查密钥 |
 | `413` | PDF 超过 40 页，或请求体超过 Nginx 上限 | 拆分 PDF 或减小请求体 |
-| `422` | 没有上传文件、PDF 损坏、加密或无法读取 | 修复或解密 PDF |
+| `422` | 没有上传文件，或文件损坏、加密、无法读取 | 修复文件；PDF 加密时先解密 |
 | `502` | 网关无法连接 MinerU | 联系运维，可有限重试 |
 | `503` | 网关配置不完整或服务不可用 | 联系运维 |
 | 其他 `5xx` | MinerU 内部错误 | 保存响应、请求时间和文件 SHA256 后联系运维 |
