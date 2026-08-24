@@ -1,38 +1,40 @@
 # modelgateway
 
-`modelgateway` 是独立的模型业务网关。首版只接管 MinerU：校验调用方 Bearer Key、限制每个 PDF 最多 40 页，并把合规请求转发给官方 MinerU API。AI 长廊和开发系统都是它的普通调用方。
+`modelgateway` 是独立的模型业务网关。当前接管 MinerU：校验调用方 Bearer Key，从调用方提供的单个 HTTP/HTTPS 文件地址流式下载文档，限制 PDF 最多 40 页，然后将临时文件转发给官方 MinerU API。
 
 ## 接口
 
-开发调用方的完整参数、响应和错误码说明见 [MinerU 文档解析接口文档](docs/MINERU_API.md)。
+完整参数、响应和错误码见 [MinerU 文档解析接口文档](docs/MINERU_API.md)。
 
 ```text
-POST /models/mineru/parse
-GET  /models/mineru/health
+POST /api/v1/mineru/parse
+GET  /api/v1/mineru/health
 GET  /healthz                    # 仅供宿主机健康检查
 ```
 
-调用方可见路径不含下划线或横线。内部映射关系为：
-
-```text
-/models/mineru/parse -> http://127.0.0.1:18092/file_parse
-```
-
-41 页及以上 PDF 返回 HTTP 413：
+`POST /api/v1/mineru/parse` 只接受 JSON 和一个 `file_url`，不再接受调用方直接上传文件：
 
 ```json
 {
-  "error": {
-    "code": "pdfPageLimitExceeded",
-    "message": "PDF 文件 report.pdf 共 41 页，超过 40 页限制",
-    "fileName": "report.pdf",
-    "maxPages": 40,
-    "actualPages": 41
-  }
+  "file_url": "https://files.example.com/report.pdf"
 }
 ```
 
-多文件请求按每个 PDF 分别检查。非 PDF 文件保持 MinerU 原生行为。请求中的 `server_url` 被禁止，`backend` 固定为 `hybrid-engine`，防止调用方让服务访问任意地址。
+默认参数针对医院检验、检查报告：
+
+```text
+backend=hybrid-engine
+effort=medium
+parse_method=auto
+formula_enable=false
+table_enable=true
+image_analysis=false
+return_md=true
+return_content_list=false
+return_images=false
+```
+
+网关不会把整个远程文件加载到内存，而是按块写入临时目录。单文件默认最大 100 MiB；41 页及以上 PDF 在调用 MinerU 前返回 HTTP 413。请求结束后删除临时文件，启动时也会清理超过两小时的残留 `.part` 文件。
 
 ## 部署
 
@@ -45,49 +47,74 @@ cd modelgateway
 cp .env.example .env
 ```
 
-编辑 `.env`：
+编辑 `.env`，至少设置调用方 API Key，并确认持久化目录：
 
 ```env
+MODEL_GATEWAY_IMAGE=healthcloud/modelgateway:2.0.0
 MODEL_GATEWAY_API_KEY=<开发调用使用的Bearer密钥>
 MINERU_UPSTREAM_URL=http://127.0.0.1:18092
 MINERU_UPSTREAM_API_KEY=
 MINERU_MAX_PDF_PAGES=40
+
+MODEL_GATEWAY_DOWNLOAD_HOST_DIR=/hc/data/modelgateway/downloads
+MODEL_GATEWAY_LOG_HOST_DIR=/hc/data/modelgateway/logs
 ```
 
-若 MinerU 原生 API 自身启用了鉴权，把其密钥填入 `MINERU_UPSTREAM_API_KEY`；否则留空。两个密钥可以不同，网关不会把调用方密钥直接透传给上游。
+若 MinerU 原生 API 启用了鉴权，把其密钥填入 `MINERU_UPSTREAM_API_KEY`；否则留空。调用方密钥不会透传给上游。
 
-启动：
+启动并检查：
 
 ```bash
 bash scripts/deploy.sh
 bash scripts/healthcheck.sh
 ```
 
-合并 [deploy/nginx.conf](deploy/nginx.conf) 中的 `upstream` 和 `location` 到服务器现有 Nginx 配置。不要覆盖原文件，其他模型路由保持不变：
+部署脚本会创建宿主机下载和日志目录。容器内对应路径为：
+
+```text
+/var/lib/modelgateway/downloads
+/var/log/modelgateway/modelgateway.log
+```
+
+合并 [deploy/nginx.conf](deploy/nginx.conf) 中的 `upstream` 和 `location` 到服务器现有 Nginx 配置，不要覆盖其他模型路由：
 
 ```bash
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-公网调用：
+调用示例：
 
 ```bash
-curl -fS \
+curl --compressed --fail-with-body \
+  --max-time 3900 \
   -H "Authorization: Bearer ${MODEL_GATEWAY_API_KEY}" \
-  -F "files=@report.pdf;type=application/pdf" \
-  -F "backend=hybrid-engine" \
-  -F "return_md=true" \
-  http://218.84.111.20:3545/models/mineru/parse
+  -H "Content-Type: application/json" \
+  --data '{"file_url":"https://files.example.com/report.pdf"}' \
+  -o result.json \
+  http://218.84.111.20:3545/api/v1/mineru/parse
 ```
 
-## 验证页数边界
+## 日志
+
+应用日志同时输出到容器标准输出和持久化文件。默认每个文件最大 50 MiB，保留 10 份：
+
+```bash
+docker logs --tail 100 -f modelgateway
+tail -f /hc/data/modelgateway/logs/modelgateway.log
+grep 'requestId=<响应头中的ID>' /hc/data/modelgateway/logs/modelgateway.log
+```
+
+日志记录请求 ID、远程主机、URL 哈希、下载字节数、PDF 页数、下载/解析耗时和状态码，不记录 API Key、URL 查询参数、OCR 正文或 Base64 图片。
+
+## 验证
 
 ```bash
 python -m unittest discover -s tests -v
+docker compose config
 ```
 
-必须验证：40 页正常转发、41 页返回 413、损坏 PDF 返回 422、无密钥或错误密钥返回 401。页数超限响应在调用 MinerU 前产生，不占用 MinerU 解析资源。
+测试覆盖 JSON 契约、默认参数、HTTP/HTTPS URL、重定向、PDF 40/41 页边界、远程文件大小限制、图片、损坏文件、ZIP 响应和临时文件清理。
 
 ## 更新与回滚
 
@@ -98,4 +125,4 @@ docker compose up -d --no-build modelgateway
 bash scripts/healthcheck.sh
 ```
 
-发布时建议给镜像和 Git 使用相同版本标签。回滚时切换到上一 Git 标签，将 `MODEL_GATEWAY_IMAGE` 改为上一镜像后重新执行 `docker compose up -d --no-build`。
+发布时建议 Git 标签与镜像标签一致。此次 `2.0.0` 将外部请求由 multipart 文件上传改为 JSON 单 URL，回滚到 `1.0.0` 时调用方也必须恢复旧请求格式。

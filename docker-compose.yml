@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${MODEL_GATEWAY_IMAGE:-healthcloud/modelgateway:1.0.0}
+    image: ${MODEL_GATEWAY_IMAGE:-healthcloud/modelgateway:2.0.0}
     container_name: modelgateway
     restart: unless-stopped
     network_mode: host
@@ -12,7 +12,20 @@ services:
       MINERU_UPSTREAM_URL: ${MINERU_UPSTREAM_URL:-http://127.0.0.1:18092}
       MINERU_UPSTREAM_API_KEY: ${MINERU_UPSTREAM_API_KEY:-}
       MINERU_MAX_PDF_PAGES: ${MINERU_MAX_PDF_PAGES:-40}
-      MINERU_MAX_UPLOAD_FILES: ${MINERU_MAX_UPLOAD_FILES:-12}
+      MODEL_GATEWAY_MAX_REMOTE_FILE_BYTES: ${MODEL_GATEWAY_MAX_REMOTE_FILE_BYTES:-104857600}
+      MODEL_GATEWAY_FILE_CONNECT_TIMEOUT: ${MODEL_GATEWAY_FILE_CONNECT_TIMEOUT:-10}
+      MODEL_GATEWAY_FILE_READ_TIMEOUT: ${MODEL_GATEWAY_FILE_READ_TIMEOUT:-120}
+      MODEL_GATEWAY_FILE_TOTAL_TIMEOUT: ${MODEL_GATEWAY_FILE_TOTAL_TIMEOUT:-300}
+      MODEL_GATEWAY_FILE_URL_MAX_REDIRECTS: ${MODEL_GATEWAY_FILE_URL_MAX_REDIRECTS:-3}
+      MODEL_GATEWAY_TEMP_FILE_MAX_AGE_SECONDS: ${MODEL_GATEWAY_TEMP_FILE_MAX_AGE_SECONDS:-7200}
+      MODEL_GATEWAY_DOWNLOAD_DIR: /var/lib/modelgateway/downloads
+      MODEL_GATEWAY_LOG_DIR: /var/log/modelgateway
+      MODEL_GATEWAY_LOG_LEVEL: ${MODEL_GATEWAY_LOG_LEVEL:-INFO}
+      MODEL_GATEWAY_LOG_MAX_BYTES: ${MODEL_GATEWAY_LOG_MAX_BYTES:-52428800}
+      MODEL_GATEWAY_LOG_BACKUP_COUNT: ${MODEL_GATEWAY_LOG_BACKUP_COUNT:-10}
+    volumes:
+      - ${MODEL_GATEWAY_DOWNLOAD_HOST_DIR:-/hc/data/modelgateway/downloads}:/var/lib/modelgateway/downloads
+      - ${MODEL_GATEWAY_LOG_HOST_DIR:-/hc/data/modelgateway/logs}:/var/log/modelgateway
     command:
       - python
       - -m
@@ -34,3 +47,8 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"

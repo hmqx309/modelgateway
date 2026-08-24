@@ -10,10 +10,18 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
+set -a
+# shellcheck disable=SC1091
+source .env
+set +a
+
+DOWNLOAD_HOST_DIR="${MODEL_GATEWAY_DOWNLOAD_HOST_DIR:-/hc/data/modelgateway/downloads}"
+LOG_HOST_DIR="${MODEL_GATEWAY_LOG_HOST_DIR:-/hc/data/modelgateway/logs}"
+mkdir -p "${DOWNLOAD_HOST_DIR}" "${LOG_HOST_DIR}"
+
 docker compose up -d --build modelgateway
 
-PORT="$(sed -n 's/^MODEL_GATEWAY_PORT=//p' .env | tail -n 1)"
-PORT="${PORT:-18093}"
+PORT="${MODEL_GATEWAY_PORT:-18093}"
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null; then
     echo "modelgateway is ready on 127.0.0.1:${PORT}."
